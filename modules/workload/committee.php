@@ -167,17 +167,22 @@ include __DIR__ . '/../../layouts/header.php';
 
     <div class="card workload-search-panel mb-3">
       <div class="card-body py-3">
-        <form id="filterForm" data-live-search="true">
+        <form id="filterForm" data-live-search="true" class="d-flex flex-wrap gap-2 align-items-center">
           <input type="hidden" name="committee_id" value="<?= (int)$selectedCommitteeId ?>">
           <input type="hidden" name="task_state" value="<?= e($taskState) ?>">
           <input type="hidden" name="priority" value="">
           <input type="hidden" name="sort" value="due_date">
           <input type="hidden" name="dir" value="desc">
           <label class="visually-hidden" for="searchInput">Search task title</label>
-          <div class="workload-task-search">
+          <div class="workload-task-search flex-grow-1">
             <i class="bi bi-search" aria-hidden="true"></i>
             <input type="search" class="form-control" id="searchInput" name="search" placeholder="Search task title..." aria-label="Search task title">
           </div>
+          <select class="form-select form-select-sm" name="ordinance" aria-label="Filter by ordinance" style="width:auto;min-width:165px;">
+            <option value="">All Tasks</option>
+            <option value="1">Ordinance Tasks</option>
+            <option value="0">Non-Ordinance Tasks</option>
+          </select>
         </form>
       </div>
     </div>
@@ -194,7 +199,7 @@ include __DIR__ . '/../../layouts/header.php';
 <div class="modal fade" id="taskModal" tabindex="-1">
   <div class="modal-dialog modal-lg modal-dialog-centered">
     <div class="modal-content">
-      <form id="taskForm">
+      <form id="taskForm" data-can-edit-ordinance-existing="<?= isAdmin() ? '1' : '0' ?>">
         <?= csrfField() ?>
         <input type="hidden" name="id" id="wl_id" value="0">
         <input type="hidden" name="ai_recommendation_id" id="wl_ai_recommendation_id" value="">
@@ -239,6 +244,22 @@ include __DIR__ . '/../../layouts/header.php';
                 </select>
               </div>
               <input type="hidden" name="task_title" id="wl_title">
+              <div class="col-12">
+                <div class="border rounded p-3 bg-light">
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="wl_is_ordinance" name="is_ordinance_related" value="1">
+                    <label class="form-check-label fw-semibold" for="wl_is_ordinance">
+                      Ordinance-related task
+                    </label>
+                    <div class="form-text mt-0">Ordinance tasks require a linked committee report before completion.</div>
+                  </div>
+                  <div class="mt-2 d-none" id="wl_ordinance_ref_wrap">
+                    <label class="form-label small mb-1" for="wl_ordinance_reference">Ordinance Reference (No. / Title) <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control form-control-sm" id="wl_ordinance_reference" name="ordinance_reference" maxlength="255" placeholder="e.g., Proposed Ordinance No. 2026-014 — Street Lighting">
+                  </div>
+                  <div class="form-text text-muted d-none mt-1" id="wl_ordinance_admin_note">Only an Administrator can change the ordinance flag on an existing task.</div>
+                </div>
+              </div>
               <div class="col-12">
                 <button type="button" class="btn btn-outline-primary" id="btnGenerateAI"><i class="bi bi-stars"></i> Generate with AI</button>
                 <div class="form-text">Optional: generate assignment details after selecting a standard task.</div>

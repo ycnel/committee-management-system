@@ -75,8 +75,10 @@ try {
 
         $insert = $pdo->prepare(
             'INSERT INTO workload_assignments
-                (committee_member_id, task_template_id, jurisdiction_id, task_title, task_description, priority, assigned_date, due_date, created_at)
-             VALUES (:member_id, :template_id, :jurisdiction_id, :title, :description, :priority, CURDATE(), :due_date, NOW())'
+                (committee_member_id, task_template_id, jurisdiction_id, task_title, task_description,
+                 is_ordinance_related, ordinance_reference, priority, assigned_date, due_date, created_at)
+             VALUES (:member_id, :template_id, :jurisdiction_id, :title, :description,
+                     :is_ordinance, :ord_ref, :priority, CURDATE(), :due_date, NOW())'
         );
         $insert->execute([
             ':member_id' => (int)$proposal['committee_member_id'],
@@ -84,6 +86,8 @@ try {
             ':jurisdiction_id' => $proposal['jurisdiction_id'],
             ':title' => $proposal['task_title'],
             ':description' => $proposal['task_description'],
+            ':is_ordinance' => (int)($proposal['is_ordinance_related'] ?? 0),
+            ':ord_ref' => $proposal['ordinance_reference'] ?? null,
             ':priority' => $proposal['priority'],
             ':due_date' => $proposal['due_date'],
         ]);

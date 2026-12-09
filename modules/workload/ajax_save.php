@@ -31,6 +31,10 @@ $description       = clean($_POST['task_description'] ?? '');
 $priority          = clean($_POST['priority'] ?? 'Medium');
 $dueDate           = clean($_POST['due_date'] ?? '') ?: null;
 $aiRecommendationId = (int)($_POST['ai_recommendation_id'] ?? 0) ?: null;
+$isOrdinanceRaw    = $_POST['is_ordinance_related'] ?? '0';
+$isOrdinanceRelated = in_array((string)$isOrdinanceRaw, ['1', 'true', 'on', 'yes'], true) ? 1 : 0;
+$ordinanceReference = clean($_POST['ordinance_reference'] ?? '');
+$ordinanceReference = $isOrdinanceRelated === 1 ? ($ordinanceReference !== '' ? $ordinanceReference : null) : null;
 
 $allowedPriority = ['Low', 'Medium', 'High', 'Urgent'];
 
@@ -39,6 +43,13 @@ if ($committeeMemberId <= 0) $errors[] = 'Please select who this task is assigne
 if ($title === '') $errors[] = 'Task title is required.';
 if (!in_array($priority, $allowedPriority, true)) $errors[] = 'Invalid priority value.';
 if ($dueDate !== null && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dueDate)) $errors[] = 'Invalid due date.';
+if ($isOrdinanceRelated === 1 && ($id <= 0 || isAdmin())) {
+    if ($ordinanceReference === null) {
+        $errors[] = 'Ordinance reference is required when the task is marked as ordinance-related.';
+    } elseif (mb_strlen($ordinanceReference) > 255) {
+        $errors[] = 'Ordinance reference must not exceed 255 characters.';
+    }
+}
 if (!empty($errors)) jsonResponse(false, implode(' ', $errors));
 
 $pdo = db();
@@ -95,6 +106,9 @@ $memberCheck = $pdo->prepare($memberCheckSql);
 $memberCheck->execute($memberCheckParams);
 $member = $memberCheck->fetch();
 if (!$member) jsonResponse(false, 'Selected committee member is invalid or inactive.');
+if (!taskApprovalChairCanReview($pdo, (int)$member['committee_id'])) {
+    jsonResponse(false, 'You can only manage tasks for committees you chair.');
+}
 
 $duplicateTaskStmt = $pdo->prepare(
     'SELECT workload_id
@@ -163,7 +177,7 @@ function cmas_link_ai_recommendation(PDO $pdo, int $recommendationId, int $workl
 try {
     if ($id > 0) {
         $before = $pdo->prepare(
-            'SELECT cm.user_id
+            'SELECT cm.user_id, cm.committee_id, wa.is_ordinance_related, wa.ordinance_reference
              FROM workload_assignments wa
              INNER JOIN committee_members cm ON cm.committee_member_id = wa.committee_member_id
              WHERE wa.workload_id = :id'
@@ -171,14 +185,26 @@ try {
         $before->execute([':id' => $id]);
         $beforeRow = $before->fetch();
         if (!$beforeRow) jsonResponse(false, 'Task not found.');
+        if (!taskApprovalChairCanReview($pdo, (int)$beforeRow['committee_id'])) {
+            jsonResponse(false, 'You can only edit tasks for committees you chair.');
+        }
+
+        // Only Administrators may change the ordinance flag on existing tasks.
+        $oldOrdFlag = (int)($beforeRow['is_ordinance_related'] ?? 0);
+        $oldOrdRef  = $beforeRow['ordinance_reference'] ?? null;
+        $newOrdFlag = isAdmin() ? $isOrdinanceRelated : $oldOrdFlag;
+        $newOrdRef  = isAdmin() ? $ordinanceReference : $oldOrdRef;
 
         $stmt = $pdo->prepare(
-            "UPDATE workload_assignments SET committee_member_id = :cmid, task_title = :title, task_description = :desc,
-            priority = :priority, due_date = :due
+            "UPDATE workload_assignments
+             SET committee_member_id = :cmid, task_title = :title, task_description = :desc,
+                 is_ordinance_related = :is_ordinance, ordinance_reference = :ord_ref,
+                 priority = :priority, due_date = :due
              WHERE workload_id = :id"
         );
         $execParams = [
             ':cmid' => $committeeMemberId, ':title' => $title, ':desc' => $description,
+            ':is_ordinance' => $newOrdFlag, ':ord_ref' => $newOrdRef,
             ':priority' => $priority, ':due' => $dueDate,
             ':id' => $id,
         ];
@@ -193,6 +219,16 @@ try {
         }
 
         $activityId = logActivity(currentUserId(), 'Update', 'Updated task #' . $id . ' (' . $title . ')');
+        if (isAdmin() && ($oldOrdFlag !== $newOrdFlag || (string)$oldOrdRef !== (string)$newOrdRef)) {
+            $flagState = $newOrdFlag === 1
+                ? 'enabled (reference: ' . ($newOrdRef ?: 'none') . ')'
+                : 'disabled';
+            logActivity(
+                currentUserId(),
+                'Ordinance Flag',
+                'Updated ordinance flag on task #' . $id . ' (' . $title . '): ' . $flagState
+            );
+        }
         createNotification(
             (int)$member['user_id'],
             'Task updated: ' . $title,
@@ -216,12 +252,15 @@ try {
     $pdo->beginTransaction();
     $stmt = $pdo->prepare(
         'INSERT INTO workload_assignment_proposals
-         (committee_member_id, task_template_id, jurisdiction_id, task_title, task_description, priority, due_date, ai_recommendation_id, proposed_by, proposed_at, state)
-         VALUES (:cmid, :template_id, :jurisdiction_id, :title, :desc, :priority, :due, :ai_rec, :proposed_by, NOW(), "Pending")'
+         (committee_member_id, task_template_id, jurisdiction_id, task_title, task_description,
+          is_ordinance_related, ordinance_reference, priority, due_date, ai_recommendation_id, proposed_by, proposed_at, state)
+         VALUES (:cmid, :template_id, :jurisdiction_id, :title, :desc,
+                 :is_ordinance, :ord_ref, :priority, :due, :ai_rec, :proposed_by, NOW(), "Pending")'
     );
     $stmt->execute([
         ':cmid' => $committeeMemberId, ':template_id' => $taskTemplateId,
         ':jurisdiction_id' => $jurisdictionId, ':title' => $title, ':desc' => $description,
+        ':is_ordinance' => $isOrdinanceRelated, ':ord_ref' => $ordinanceReference,
         ':priority' => $priority, ':due' => $dueDate,
         ':ai_rec' => $aiRecommendationId, ':proposed_by' => currentUserId(),
     ]);
@@ -232,6 +271,13 @@ try {
         'Submit Task Proposal',
         'Submitted task proposal #' . $proposalId . ' (' . $title . ') for committee chairperson or Administrator review'
     );
+    if ($isOrdinanceRelated === 1) {
+        logActivity(
+            currentUserId(),
+            'Ordinance Flag',
+            'Flagged task proposal #' . $proposalId . ' (' . $title . ') as ordinance-related (reference: ' . $ordinanceReference . ')'
+        );
+    }
     $reviewerIds = taskApprovalReviewRecipients($pdo, (int)$member['committee_id']);
     if (!$reviewerIds) {
         throw new RuntimeException('No active Administrator or Committee Chairperson is available to review task proposals.');

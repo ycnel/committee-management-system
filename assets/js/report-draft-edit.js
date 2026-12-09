@@ -50,6 +50,7 @@
         id: draftId,
         committee_id: document.getElementById('dfCommitteeId').value,
         jurisdiction_id: document.getElementById('dfJurisdiction').value,
+        linked_workload_id: fieldValue('dfLinkedWorkloadId'),
         report_type: document.getElementById('dfReportType').value,
         report_title: document.getElementById('dfTitle').value,
         executive_summary: fieldValue('df_executive_summary'),

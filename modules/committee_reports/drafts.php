@@ -8,12 +8,32 @@
 
 require_once __DIR__ . '/../../includes/auth.php';
 require_once __DIR__ . '/../../includes/report_drafts.php';
+require_once __DIR__ . '/../../includes/task_approval.php';
 requireRole([ROLE_ADMIN, ROLE_STAFF, ROLE_SUPER_ADMIN, ...LEGISLATIVE_OVERSIGHT_ROLES]); // read/oversight only; canManage() still gates writes
 
 $pageTitle = 'Committee Reports';
 $activeMenu = 'committee_reports';
 $pdo = db();
 $selectedCommitteeId = (int)($_GET['committee_id'] ?? 0);
+$createForTaskId = (int)($_GET['create_for_task'] ?? 0);
+$prefillTask = null;
+if ($createForTaskId > 0 && canManage()) {
+    $taskPrefillStmt = $pdo->prepare(
+        'SELECT wa.workload_id, wa.task_title, wa.ordinance_reference, wa.jurisdiction_id,
+                cm.committee_id, c.committee_name
+         FROM workload_assignments wa
+         INNER JOIN committee_members cm ON cm.committee_member_id = wa.committee_member_id
+         INNER JOIN committees c ON c.committee_id = cm.committee_id
+         WHERE wa.workload_id = :id
+         LIMIT 1'
+    );
+    $taskPrefillStmt->execute([':id' => $createForTaskId]);
+    $candidateTask = $taskPrefillStmt->fetch();
+    if ($candidateTask && taskApprovalChairCanReview($pdo, (int)$candidateTask['committee_id'])) {
+        $prefillTask = $candidateTask;
+        $selectedCommitteeId = (int)$candidateTask['committee_id'];
+    }
+}
 $committees = $pdo->query(
     "SELECT c.committee_id, c.committee_name,
             (SELECT GROUP_CONCAT(j2.jurisdiction_name
@@ -122,7 +142,12 @@ include __DIR__ . '/../../layouts/header.php';
 </div>
 
 <!-- New/Generate AI Draft modal -->
-<div class="modal fade" id="newDraftModal" tabindex="-1">
+<div class="modal fade" id="newDraftModal" tabindex="-1"
+     data-prefill-task-id="<?= $prefillTask ? (int)$prefillTask['workload_id'] : '' ?>"
+     data-prefill-committee-id="<?= $prefillTask ? (int)$prefillTask['committee_id'] : '' ?>"
+     data-prefill-jurisdiction-id="<?= $prefillTask && !empty($prefillTask['jurisdiction_id']) ? (int)$prefillTask['jurisdiction_id'] : '' ?>"
+     data-prefill-task-title="<?= $prefillTask ? e($prefillTask['task_title']) : '' ?>"
+     data-prefill-ordinance-ref="<?= $prefillTask ? e($prefillTask['ordinance_reference'] ?? '') : '' ?>">
   <div class="modal-dialog modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header"><h5 class="modal-title" id="newDraftModalTitle">New Draft</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
@@ -156,6 +181,12 @@ include __DIR__ . '/../../layouts/header.php';
             <option value="Performance">Performance</option><option value="Monthly">Monthly</option><option value="Annual">Annual</option>
           </select>
         </div>
+        <div class="mb-2"><label class="form-label small" for="ndLinkedWorkload">Linked Ordinance Task <span class="text-muted">(optional)</span></label>
+          <select class="form-select form-select-sm" id="ndLinkedWorkload" disabled>
+            <option value="">-- Select a committee first --</option>
+          </select>
+          <div class="form-text" id="ndLinkedWorkloadHelp">Link this draft to an ordinance-related task in the same committee.</div>
+        </div>
         <div class="mb-2"><label class="form-label small" for="ndTitle">Report Title <span class="text-danger">*</span></label>
           <input type="text" class="form-control form-control-sm" id="ndTitle" maxlength="255" required>
           <div class="form-text">Required. Create the draft first, then choose “Generate from CMAS Data” in the report editor.</div>
@@ -187,6 +218,6 @@ include __DIR__ . '/../../layouts/header.php';
 
 </div></div>
 <?php
-$extraJs = [APP_URL . '/assets/js/report-drafts.js'];
+$extraJs = [APP_URL . '/assets/js/report-drafts.js?v=' . (int)@filemtime(__DIR__ . '/../../assets/js/report-drafts.js')];
 include __DIR__ . '/../../layouts/footer.php';
 ?>

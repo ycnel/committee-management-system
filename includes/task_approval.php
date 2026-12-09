@@ -2,6 +2,7 @@
 /** Shared authorization, notification, and file helpers for task approvals. */
 
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/report_drafts.php';
 
 function taskApprovalChairCanReview(PDO $pdo, int $committeeId): bool
 {
@@ -168,4 +169,37 @@ function deleteStoredTaskCompletionProof(?string $path): void
             error_log('Could not remove orphaned task completion proof: ' . $path);
         }
     }
+}
+
+/**
+ * Server-side gate for ordinance-related task completion. Returns null when
+ * completion is permitted, or an error message string when blocked (after
+ * writing an audit entry to activity_logs).
+ */
+function enforceOrdinanceReportForCompletion(
+    PDO $pdo,
+    int $workloadId,
+    int $actorId,
+    string $context = 'completion'
+): ?string {
+    $check = taskHasRequiredReport($pdo, $workloadId);
+    if ($check['meets_requirement']) {
+        return null;
+    }
+
+    $reason = $check['blocking_reason']
+        ?: 'This ordinance task needs a linked report before it can be completed.';
+    $statusDetail = $check['has_report']
+        ? 'linked report #' . (int)$check['report']['draft_id'] . ' status is "' . $check['status'] . '"'
+        : 'no linked report';
+
+    logActivity(
+        $actorId,
+        'Completion Blocked',
+        'Blocked ' . $context . ' for ordinance task #' . $workloadId
+            . ' (' . ($check['ordinance_reference'] ?: 'no reference') . '): '
+            . $statusDetail . ' (requires at least "' . $check['required_status'] . '").'
+    );
+
+    return $reason;
 }

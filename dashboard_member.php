@@ -49,6 +49,7 @@ foreach ($myCommittees as $committee) {
 
 $taskStmt = $pdo->prepare(
     "SELECT wa.workload_id, wa.task_title, wa.task_description, wa.assigned_date, wa.due_date, wa.priority,
+      wa.is_ordinance_related, wa.ordinance_reference,
       c.committee_name,
       COALESCE(assignment_jurisdiction.jurisdiction_name, committee_jurisdiction.jurisdiction_name) AS jurisdiction_name,
       COALESCE(head.full_name, c.committee_name) AS assigning_name
@@ -68,6 +69,7 @@ $myTasks = $taskStmt->fetchAll();
 $doneTaskStmt = $pdo->prepare(
     "SELECT wa.workload_id, wa.task_title, wa.task_description, wa.assigned_date,
             wa.due_date, wa.completion_date, wa.priority,
+            wa.is_ordinance_related, wa.ordinance_reference,
             c.committee_name,
             COALESCE(assignment_jurisdiction.jurisdiction_name, committee_jurisdiction.jurisdiction_name) AS jurisdiction_name
      FROM workload_assignments wa
@@ -175,7 +177,7 @@ include __DIR__ . '/layouts/header.php';
           <div class="member-card-heading"><div><span class="performance-kicker">Task queue</span><h5>My active assignments</h5></div><a href="<?= e(APP_URL) ?>/modules/workload/index.php" class="small">View all</a></div>
           <?php if (!$myTasks): ?><p class="text-muted small mb-0">No tasks assigned to you.</p><?php endif; ?>
           <?php foreach ($myTasks as $task): ?>
-              <a class="list-row text-decoration-none text-reset" href="<?= e(APP_URL) ?>/modules/workload/task.php?id=<?= (int)$task['workload_id'] ?>"><div class="list-row-icon member-task-icon"><i class="bi bi-list-task"></i></div><div class="flex-grow-1"><div class="fw-semibold small"><?= e($task['task_title']) ?></div><div class="text-muted small"><?= e($task['committee_name']) ?> &middot; <?= e($task['jurisdiction_name'] ?: 'Unassigned jurisdiction') ?></div><div class="text-muted small">Assigned <?= $task['assigned_date'] ? e(formatDate($task['assigned_date'])) : 'No date' ?> &middot; Due <?= $task['due_date'] ? e(formatDate($task['due_date'])) : 'No due date' ?></div><div class="text-muted small mt-1"><?= e(truncate($task['task_description'] ?: 'No description provided.', 120)) ?></div><div class="mt-1"><span class="badge badge-soft-neutral"><?= e($task['priority']) ?></span></div></div><span class="badge badge-soft-neutral">Assigned</span></a>
+              <a class="list-row text-decoration-none text-reset" href="<?= e(APP_URL) ?>/modules/workload/task.php?id=<?= (int)$task['workload_id'] ?>"><div class="list-row-icon member-task-icon"><i class="bi bi-list-task"></i></div><div class="flex-grow-1"><div class="fw-semibold small"><?= e($task['task_title']) ?></div><div class="text-muted small"><?= e($task['committee_name']) ?> &middot; <?= e($task['jurisdiction_name'] ?: 'Unassigned jurisdiction') ?></div><div class="text-muted small">Assigned <?= $task['assigned_date'] ? e(formatDate($task['assigned_date'])) : 'No date' ?> &middot; Due <?= $task['due_date'] ? e(formatDate($task['due_date'])) : 'No due date' ?></div><div class="text-muted small mt-1"><?= e(truncate($task['task_description'] ?: 'No description provided.', 120)) ?></div><div class="mt-1"><span class="badge badge-soft-neutral"><?= e($task['priority']) ?></span><?php if ((int)($task['is_ordinance_related'] ?? 0) === 1): ?> <span class="badge text-bg-warning text-dark">Ordinance</span><?php endif; ?></div></div><span class="badge badge-soft-neutral">Assigned</span></a>
           <?php endforeach; ?>
         </div></div>
 

@@ -13,6 +13,14 @@ if (!$draft) {
 $reportJurisdictions = !empty($draft['committee_id'])
     ? getCommitteeReportJurisdictions($pdo, (int)$draft['committee_id'])
     : [];
+$committeeOrdinanceTasks = !empty($draft['committee_id'])
+    ? getCommitteeOrdinanceTasks(
+        $pdo,
+        (int)$draft['committee_id'],
+        !empty($draft['linked_workload_id']) ? (int)$draft['linked_workload_id'] : null
+    )
+    : [];
+$lockLinkedTask = !empty($_GET['from_task']) && !empty($draft['linked_workload_id']);
 $historyStmt = $pdo->prepare(
     'SELECT h.*, u.full_name FROM committee_report_draft_history h
      LEFT JOIN users u ON u.id = h.user_id
@@ -77,6 +85,33 @@ include __DIR__ . '/../../layouts/header.php';
             <?php endforeach; ?>
           </select>
           <div class="form-text">Choose one jurisdiction linked to this committee.</div>
+        </div>
+        <div class="col-md-7">
+          <label class="form-label" for="dfLinkedWorkloadId">Linked Ordinance Task</label>
+          <?php if ($lockLinkedTask): ?>
+            <input type="hidden" id="dfLinkedWorkloadId" value="<?= (int)$draft['linked_workload_id'] ?>">
+            <input type="text" class="form-control" value="#<?= (int)$draft['linked_workload_id'] ?> — <?= e($draft['linked_task_title'] ?: 'Linked task') ?>" disabled>
+            <div class="form-text">
+              <i class="bi bi-lock-fill"></i> Locked because this report was opened from the task.
+              <a href="<?= e(APP_URL) ?>/modules/workload/task.php?id=<?= (int)$draft['linked_workload_id'] ?>" class="ms-1">View task</a>
+            </div>
+          <?php else: ?>
+            <select class="form-select" id="dfLinkedWorkloadId" <?= ($canEdit && !empty($draft['committee_id'])) ? '' : 'disabled' ?>>
+              <option value="">-- Not linked to a specific task --</option>
+              <?php foreach ($committeeOrdinanceTasks as $ordTask): ?>
+                <option value="<?= (int)$ordTask['workload_id'] ?>"
+                  <?= (int)($draft['linked_workload_id'] ?? 0) === (int)$ordTask['workload_id'] ? 'selected' : '' ?>>
+                  #<?= (int)$ordTask['workload_id'] ?> — <?= e($ordTask['task_title']) ?><?= !empty($ordTask['ordinance_reference']) ? ' (' . e($ordTask['ordinance_reference']) . ')' : '' ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+            <div class="form-text">
+              Limited to ordinance-related tasks in this committee.
+              <?php if (!empty($draft['linked_workload_id'])): ?>
+                <a href="<?= e(APP_URL) ?>/modules/workload/task.php?id=<?= (int)$draft['linked_workload_id'] ?>" class="ms-1">View linked task</a>
+              <?php endif; ?>
+            </div>
+          <?php endif; ?>
         </div>
         <div class="col-12"><label class="form-label">Subject / Title of the Measure</label><input type="text" class="form-control" id="dfSubject" maxlength="500" value="<?= e($draft['subject_title'] ?? '') ?>" placeholder="Enter the subject or title" <?= $canEdit ? '' : 'disabled' ?>></div>
         <div class="col-12">

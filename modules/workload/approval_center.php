@@ -51,7 +51,8 @@ $completionStmt = db()->prepare(
             completion_request.created_at, requester.full_name AS requester_name,
             reviewer.full_name AS reviewer_name, completion_file.id AS file_id,
             completion_file.original_filename, completion_file.mime_type,
-            wa.workload_id AS current_workload_id
+            wa.workload_id AS current_workload_id,
+            wa.is_ordinance_related, wa.ordinance_reference
      FROM task_completion_requests completion_request
      LEFT JOIN users requester ON requester.id = completion_request.submitted_by
      LEFT JOIN users reviewer ON reviewer.id = completion_request.reviewed_by
@@ -148,11 +149,38 @@ include __DIR__ . '/../../layouts/header.php';
               <thead><tr><th>Member</th><th>Task &amp; Committee</th><th>Submitted</th><th>Remarks</th><th class="text-end">Review</th></tr></thead>
               <tbody>
               <?php foreach ($completionRequests as $request): ?>
-                <?php $statusClass = $request['status'] === 'Pending' ? 'pending' : ($request['status'] === 'Approved' ? 'approved' : 'rejected'); ?>
+                <?php
+                  $statusClass = $request['status'] === 'Pending' ? 'pending' : ($request['status'] === 'Approved' ? 'approved' : 'rejected');
+                  $isOrdTask = (int)($request['is_ordinance_related'] ?? 0) === 1;
+                  $ordReportCheck = ($isOrdTask && !empty($request['current_workload_id']))
+                      ? taskHasRequiredReport(db(), (int)$request['current_workload_id'])
+                      : ['meets_requirement' => true, 'has_report' => false, 'report' => null, 'blocking_reason' => null];
+                ?>
                 <tr id="completion-request-<?= (int)$request['id'] ?>">
                   <td data-label="Member"><?= e($request['requester_name'] ?: 'Account unavailable') ?></td>
                   <td data-label="Task & Committee">
                     <strong><?= e($request['task_title_snapshot']) ?></strong>
+                    <?php if ($isOrdTask): ?>
+                      <div class="mt-1">
+                        <span class="badge text-bg-warning text-dark"><i class="bi bi-file-earmark-ruled"></i> Ordinance</span>
+                        <?php if (!empty($request['ordinance_reference'])): ?>
+                          <small class="text-muted ms-1"><?= e(truncate($request['ordinance_reference'], 60)) ?></small>
+                        <?php endif; ?>
+                      </div>
+                      <?php if (!$ordReportCheck['meets_requirement'] && $request['status'] === 'Pending'): ?>
+                        <div class="alert alert-warning py-1 px-2 small mt-1 mb-1">
+                          <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                          <?= e($ordReportCheck['blocking_reason']) ?>
+                          <?php if (canManage()): ?>
+                            <?php if ($ordReportCheck['has_report'] && !empty($ordReportCheck['report']['draft_id'])): ?>
+                              <a class="alert-link ms-1" href="<?= e(APP_URL) ?>/modules/committee_reports/draft_edit.php?id=<?= (int)$ordReportCheck['report']['draft_id'] ?>">Open report</a>
+                            <?php elseif (!empty($request['current_workload_id'])): ?>
+                              <a class="alert-link ms-1" href="<?= e(APP_URL) ?>/modules/committee_reports/drafts.php?create_for_task=<?= (int)$request['current_workload_id'] ?>">Create report</a>
+                            <?php endif; ?>
+                          <?php endif; ?>
+                        </div>
+                      <?php endif; ?>
+                    <?php endif; ?>
                     <small class="d-block"><?= e($request['committee_snapshot']) ?></small>
                     <small class="d-block text-muted"><?= e($request['jurisdiction_snapshot'] ?: 'No jurisdiction') ?></small>
                     <?php if ($request['current_workload_id']): ?>
@@ -193,7 +221,13 @@ include __DIR__ . '/../../layouts/header.php';
                         <i class="bi bi-eye"></i> View Details
                       </button>
                       <?php if (canManage() && $request['status'] === 'Pending'): ?>
-                        <button type="button" class="btn btn-success btn-sm" data-review-completion="Approved" data-request-id="<?= (int)$request['id'] ?>">Approve</button>
+                        <?php if ($ordReportCheck['meets_requirement']): ?>
+                          <button type="button" class="btn btn-success btn-sm" data-review-completion="Approved" data-request-id="<?= (int)$request['id'] ?>">Approve</button>
+                        <?php else: ?>
+                          <button type="button" class="btn btn-success btn-sm" disabled title="<?= e($ordReportCheck['blocking_reason']) ?>">
+                            <i class="bi bi-lock"></i> Approve
+                          </button>
+                        <?php endif; ?>
                         <button type="button" class="btn btn-outline-danger btn-sm" data-review-completion="Rejected" data-request-id="<?= (int)$request['id'] ?>">Reject</button>
                       <?php endif; ?>
                     </div>

@@ -32,6 +32,12 @@
       const responseWrap = document.getElementById('taskRequestDetailResponseWrap');
       responseWrap.classList.toggle('d-none', !data.response);
       setText('taskRequestDetailResponse', data.response);
+      const ordinanceWrap = document.getElementById('taskRequestDetailOrdinanceWrap');
+      if (ordinanceWrap) {
+        const isOrd = data.ordinanceRelated === '1';
+        ordinanceWrap.classList.toggle('d-none', !isOrd);
+        setText('taskRequestDetailOrdinance', data.ordinanceReference || 'Ordinance-related');
+      }
       detailModal.show();
       return;
     }

@@ -103,7 +103,14 @@ function initWorkloadPage() {
     }
     if (applyDot) applyDot.classList.remove('d-none');
   });
-  filterForm.addEventListener('change', function () { if (applyDot) applyDot.classList.remove('d-none'); });
+  filterForm.addEventListener('change', function (e) {
+    if (liveSearch && e.target.name === 'ordinance') {
+      currentPage = 1;
+      loadTable();
+      return;
+    }
+    if (applyDot) applyDot.classList.remove('d-none');
+  });
   const resetBtn = document.getElementById('filterReset');
   if (resetBtn) {
     resetBtn.addEventListener('click', function () {
@@ -129,6 +136,32 @@ function initWorkloadPage() {
   const prioritySelect = document.getElementById('wl_priority');
   const dueInput = document.getElementById('wl_due');
   const aiRecIdInput = document.getElementById('wl_ai_recommendation_id');
+  const isOrdinanceInput = document.getElementById('wl_is_ordinance');
+  const ordinanceRefWrap = document.getElementById('wl_ordinance_ref_wrap');
+  const ordinanceRefInput = document.getElementById('wl_ordinance_reference');
+  const ordinanceAdminNote = document.getElementById('wl_ordinance_admin_note');
+  const canEditOrdinanceExisting = form.dataset.canEditOrdinanceExisting === '1';
+
+  function syncOrdinanceFields(isEditMode) {
+    if (!isOrdinanceInput || !ordinanceRefWrap || !ordinanceRefInput) return;
+    const checked = isOrdinanceInput.checked;
+    const locked = Boolean(isEditMode) && !canEditOrdinanceExisting;
+    ordinanceRefWrap.classList.toggle('d-none', !checked);
+    isOrdinanceInput.disabled = locked;
+    ordinanceRefInput.disabled = locked;
+    ordinanceRefInput.required = checked && !locked;
+    if (ordinanceAdminNote) {
+      ordinanceAdminNote.classList.toggle('d-none', !locked);
+    }
+  }
+  if (isOrdinanceInput) {
+    isOrdinanceInput.addEventListener('change', function () {
+      syncOrdinanceFields(Number(document.getElementById('wl_id').value) > 0);
+      if (isOrdinanceInput.checked && ordinanceRefInput && !ordinanceRefInput.disabled) {
+        ordinanceRefInput.focus();
+      }
+    });
+  }
 
   const btnGenerate = document.getElementById('btnGenerateAI');
   const aiLoading = document.getElementById('wl_ai_loading');
@@ -417,6 +450,9 @@ function initWorkloadPage() {
     aiLoading.style.display = 'none';
     aiDescBadge.style.display = 'none';
     aiRecIdInput.value = '';
+    if (isOrdinanceInput) isOrdinanceInput.checked = false;
+    if (ordinanceRefInput) ordinanceRefInput.value = '';
+    syncOrdinanceFields(false);
     goToStep(1);
     document.getElementById('taskModalTitle').innerHTML = '<i class="bi bi-bar-chart-steps"></i> Propose Task';
     saveStepButton.innerHTML = '<i class="bi bi-send"></i> Submit for Review';
@@ -443,6 +479,9 @@ function initWorkloadPage() {
       aiLoading.style.display = 'none';
       aiDescBadge.style.display = 'none';
       aiRecIdInput.value = '';
+      if (isOrdinanceInput) isOrdinanceInput.checked = Number(t.is_ordinance_related) === 1;
+      if (ordinanceRefInput) ordinanceRefInput.value = t.ordinance_reference || '';
+      syncOrdinanceFields(true);
       goToStep(1);
       document.getElementById('taskModalTitle').innerHTML = '<i class="bi bi-pencil-square"></i> Edit Task';
       saveStepButton.innerHTML = '<i class="bi bi-check-circle"></i> Save Task';
@@ -452,7 +491,19 @@ function initWorkloadPage() {
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
-    appPost(window.APP_URL + '/modules/workload/ajax_save.php', Object.fromEntries(new FormData(form)))
+    if (isOrdinanceInput && isOrdinanceInput.checked && !isOrdinanceInput.disabled
+        && ordinanceRefInput && !ordinanceRefInput.value.trim()) {
+      goToStep(1);
+      ordinanceRefInput.focus();
+      Swal.fire('Ordinance Reference Required', 'Please enter an ordinance reference when the task is marked as ordinance-related.', 'warning');
+      return;
+    }
+    const payload = Object.fromEntries(new FormData(form));
+    if (isOrdinanceInput) {
+      payload.is_ordinance_related = isOrdinanceInput.checked ? '1' : '0';
+      payload.ordinance_reference = isOrdinanceInput.checked && ordinanceRefInput ? ordinanceRefInput.value.trim() : '';
+    }
+    appPost(window.APP_URL + '/modules/workload/ajax_save.php', payload)
       .then(data => {
         if (data.success) { modal.hide(); appToast('success', data.message); loadTable(); }
         else if (!data.session_expired) { Swal.fire('Error', data.message, 'error'); }

@@ -98,9 +98,53 @@
     const committeeSelect = document.getElementById('ndCommittee');
     const committeeContext = document.getElementById('ndCommitteeContext');
     const jurisdictionInput = document.getElementById('ndJurisdiction');
+    const linkedWorkloadSelect = document.getElementById('ndLinkedWorkload');
+    const linkedWorkloadHelp = document.getElementById('ndLinkedWorkloadHelp');
     const legislativeFields = document.getElementById('ndLegislativeFields');
     const reportTypeSelect = document.getElementById('ndType');
     let isAiMode = false;
+    let lockedTaskId = '';
+
+    function loadCommitteeOrdinanceTasks(committeeId, selectedTaskId, lockSelection) {
+      if (!linkedWorkloadSelect) return;
+      linkedWorkloadSelect.replaceChildren();
+      if (!committeeId || committeeId === '0') {
+        linkedWorkloadSelect.add(new Option('-- Select a committee first --', ''));
+        linkedWorkloadSelect.disabled = true;
+        return;
+      }
+      linkedWorkloadSelect.add(new Option('Loading ordinance tasks…', ''));
+      linkedWorkloadSelect.disabled = true;
+      appGet(baseUrl + '/ajax_committee_ordinance_tasks.php?committee_id=' + encodeURIComponent(committeeId))
+        .then(function (data) {
+          linkedWorkloadSelect.replaceChildren();
+          linkedWorkloadSelect.add(new Option('-- Not linked to a specific task --', ''));
+          const tasks = (data && data.success && Array.isArray(data.tasks)) ? data.tasks : [];
+          let foundSelected = false;
+          tasks.forEach(function (t) {
+            const label = '#' + t.workload_id + ' — ' + t.task_title
+              + (t.ordinance_reference ? ' (' + t.ordinance_reference + ')' : '');
+            const opt = new Option(label, String(t.workload_id));
+            if (selectedTaskId && String(t.workload_id) === String(selectedTaskId)) {
+              opt.selected = true;
+              foundSelected = true;
+            }
+            linkedWorkloadSelect.add(opt);
+          });
+          if (selectedTaskId && !foundSelected) {
+            const fallbackLabel = '#' + selectedTaskId + ' — ' + (modalEl.dataset.prefillTaskTitle || 'Linked task');
+            const opt = new Option(fallbackLabel, String(selectedTaskId));
+            opt.selected = true;
+            linkedWorkloadSelect.add(opt);
+          }
+          linkedWorkloadSelect.disabled = Boolean(lockSelection);
+        })
+        .catch(function () {
+          linkedWorkloadSelect.replaceChildren();
+          linkedWorkloadSelect.add(new Option('-- Could not load tasks --', ''));
+          linkedWorkloadSelect.disabled = Boolean(lockSelection);
+        });
+    }
 
     function updateCommitteeContext() {
       const option = committeeSelect.options[committeeSelect.selectedIndex];
@@ -136,6 +180,7 @@
         option.dataset.chair ? 'Chairperson: ' + option.dataset.chair : 'Chairperson information unavailable',
         option.dataset.members ? 'Members: ' + option.dataset.members : 'No active committee-member records',
       ].join(' · ');
+      loadCommitteeOrdinanceTasks(option.value, lockedTaskId, Boolean(lockedTaskId));
     }
     function updateReportTypeFields() {
       const isCommitteeReport = reportTypeSelect.value === 'Committee';
@@ -152,6 +197,10 @@
     const aiBtn = document.getElementById('btnGenerateAiDraft');
     if (newBtn) newBtn.addEventListener('click', function () {
       isAiMode = false;
+      lockedTaskId = '';
+      committeeSelect.disabled = false;
+      reportTypeSelect.disabled = false;
+      if (linkedWorkloadHelp) linkedWorkloadHelp.textContent = 'Link this draft to an ordinance-related task in the same committee.';
       document.getElementById('newDraftModalTitle').textContent = 'New Committee Report';
       dateRangeWrap.style.display = 'none';
       updateCommitteeContext();
@@ -192,6 +241,9 @@
       payload.date_referred = document.getElementById('ndDateReferred').value;
       payload.referred_by = document.getElementById('ndReferredBy').value.trim();
       payload.subject_title = document.getElementById('ndSubject').value.trim() || title;
+      if (linkedWorkloadSelect) {
+        payload.linked_workload_id = lockedTaskId || linkedWorkloadSelect.value || '';
+      }
       let url;
       if (isAiMode) {
         url = baseUrl + '/ajax_draft_generate_ai.php';
@@ -209,7 +261,8 @@
       submitBtn.textContent = 'Creating…';
       appPost(url, payload).then(function (data) {
         if (data && data.success) {
-          window.location.href = baseUrl + '/draft_edit.php?id=' + data.draft_id;
+          const fromTaskSuffix = lockedTaskId ? '&from_task=1' : '';
+          window.location.href = baseUrl + '/draft_edit.php?id=' + data.draft_id + fromTaskSuffix;
         } else {
           appToast('error', (data && data.message) || 'Could not create draft.');
         }
@@ -220,5 +273,35 @@
         submitBtn.textContent = originalLabel;
       });
     });
+
+    // Auto-open and pre-fill when launched from a task's "Create Report for this Task" button
+    if (modalEl && modalEl.dataset.prefillTaskId) {
+      isAiMode = false;
+      lockedTaskId = modalEl.dataset.prefillTaskId;
+      document.getElementById('newDraftModalTitle').textContent = 'Create Report for Ordinance Task';
+      dateRangeWrap.style.display = 'none';
+      reportTypeSelect.value = 'Committee';
+      reportTypeSelect.disabled = true;
+      updateReportTypeFields();
+      if (modalEl.dataset.prefillCommitteeId) {
+        committeeSelect.value = modalEl.dataset.prefillCommitteeId;
+        committeeSelect.disabled = true;
+      }
+      updateCommitteeContext();
+      if (modalEl.dataset.prefillJurisdictionId && jurisdictionInput) {
+        jurisdictionInput.value = modalEl.dataset.prefillJurisdictionId;
+      }
+      const ordRef = modalEl.dataset.prefillOrdinanceRef || '';
+      const taskTitle = modalEl.dataset.prefillTaskTitle || '';
+      document.getElementById('ndTitle').value = 'Committee Report — ' + (ordRef || taskTitle);
+      if (ordRef) {
+        document.getElementById('ndMeasureTitle').value = ordRef;
+        document.getElementById('ndSubject').value = ordRef;
+      }
+      if (linkedWorkloadHelp) {
+        linkedWorkloadHelp.textContent = 'Locked to task #' + lockedTaskId + ' (' + taskTitle + ').';
+      }
+      if (window.bootstrap) new bootstrap.Modal(modalEl).show();
+    }
   });
 })();

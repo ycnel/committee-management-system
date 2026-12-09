@@ -118,9 +118,8 @@ try {
 } catch (Throwable $e) {
     error_log('Login error: ' . $e->getMessage());
 
-    // TEMPORARY: while APP_DEBUG is true, show the real error so we can
-    // find out why the OTP email fails. Set APP_DEBUG to false in
-    // config/config.php afterwards to restore the generic message.
+    // Detailed errors are only exposed when debugging is explicitly enabled
+    // in a trusted local environment.
     if (APP_DEBUG) {
         setFlash('danger', 'DEBUG: ' . $e->getMessage());
     } else {

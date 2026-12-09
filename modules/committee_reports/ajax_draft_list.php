@@ -39,12 +39,14 @@ try {
         "SELECT d.draft_id, d.report_number, d.internal_reference_no, d.report_title, d.subject_title,
                 d.proposed_ordinance_title, d.reference_measure_no, d.date_referred,
                 d.legislative_matter_ref, d.report_type, d.status, d.ai_generated,
+                d.linked_workload_id, wa.task_title AS linked_task_title,
                 d.created_at, d.updated_at, c.committee_name, j.jurisdiction_name,
                 cb.full_name AS created_by_name
          FROM committee_report_drafts d
          LEFT JOIN committees c ON c.committee_id = d.committee_id
          LEFT JOIN jurisdictions j ON j.jurisdiction_id = d.jurisdiction_id
          LEFT JOIN users cb ON cb.id = d.created_by
+         LEFT JOIN workload_assignments wa ON wa.workload_id = d.linked_workload_id
          $whereSql
          ORDER BY d.draft_id DESC LIMIT $limit"
     );
@@ -60,6 +62,8 @@ try {
             'date_referred' => $r['date_referred'],
             'legislative_matter_ref' => $r['legislative_matter_ref'],
             'report_type' => $r['report_type'], 'status' => $r['status'],
+            'linked_workload_id' => $r['linked_workload_id'] ? (int)$r['linked_workload_id'] : null,
+            'linked_task_title' => $r['linked_task_title'],
             'status_color' => reportDraftStatusColor($r['status']), 'ai_generated' => (bool)$r['ai_generated'],
             'committee_name' => $r['committee_name'] ?? 'All committees',
             'jurisdiction_name' => $r['jurisdiction_name'],

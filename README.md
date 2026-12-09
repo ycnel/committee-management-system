@@ -7,6 +7,12 @@ Assignment System with Smart Workload Distribution and Performance Monitoring.
 No dependency on any other project. Native PHP + MySQL + Bootstrap 5, same
 stack and coding conventions throughout.
 
+For a new, empty hosted database named `hf_db_kowhvrad`, you can import
+`database/hf_db_kowhvrad_full.sql` as a single file instead of following
+installation steps 2–9 below. It contains the current CMAS schema and starter
+data, but no existing hosted records; do not import it into a populated
+database.
+
 ## 1. Install
 
 1. Copy this whole folder into your XAMPP `htdocs`, e.g.
@@ -17,7 +23,8 @@ stack and coding conventions throughout.
    ```
    or, in phpMyAdmin: create nothing manually — just open the **Import** tab
    and select `database/schema.sql`. It creates the `committee_management_db`
-   database and every table itself.
+   database and the core application tables; continue with the migrations
+   below to add the other features.
 3. Import the Smart AI Workload Distribution tables (adds `ai_weight_config`
    and `ai_recommendations` — nothing existing is touched):
    ```
@@ -46,8 +53,12 @@ stack and coding conventions throughout.
    `workload_assignment_proposals` — `workload_assignments` itself is not
    touched, so every existing dashboard/report/query keeps working as-is):
    ```
-   mysql -u root -p committee_management_db < database/migration_member_acceptance_workflow.sql
+   mysql -u root -p < database/migration_member_acceptance_workflow.sql
    ```
+   The migration file selects `hf_db_kowhvrad` directly. For a fresh install
+   in that database, use the consolidated
+   `database/hf_db_kowhvrad_full.sql` file instead of applying the individual
+   schema and migration files.
 9. Import Availability / Pause Mode (adds `member_availability`):
    ```
    mysql -u root -p committee_management_db < database/migration_member_availability.sql
@@ -58,7 +69,17 @@ stack and coding conventions throughout.
    ```php
    CMAS_APP_URL=https://your-domain.example
    ```
-11. Visit your configured application URL in your browser.
+11. Configure the production database connection using the values shown in
+   your hosting provider's database connection details: `DB_HOST`, `DB_PORT`,
+   `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD`. The database host must be
+   the provider's private hostname reachable from the app service; do not use
+   a local Docker service name unless the database is in the same Compose
+   network. If using `DATABASE_URL`, remove any stale `DB_HOST` override
+   because the explicit `DB_HOST` setting takes precedence. Keep
+   `CMAS_APP_DEBUG` unset or set it to `false` in production; detailed PHP
+   errors are disabled by default and should only be enabled temporarily in a
+   trusted local environment.
+12. Visit your configured application URL in your browser.
    `index.php` will send you straight to the login page. **You will now be
    asked for a 6-digit code after your password** — the configured SMTP
    provider sends the code to the user's email address.
@@ -205,7 +226,9 @@ Existing installations must also apply `database/migration_committee_messages.sq
 once to add the committee group-chat tables (see **Messages** above).
 
 Existing installations must also apply `database/migration_member_acceptance_workflow.sql`
-once to add the Member Acceptance Validation workflow (see **Task Proposals** below).
+once to add the Member Acceptance Validation workflow (see **Task Proposals**
+below). On hosted databases, select the database configured by `DB_DATABASE`
+before importing the migration.
 
 Existing installations must also apply `database/migration_member_availability.sql`
 once to add Availability / Pause Mode (see **Availability** above).

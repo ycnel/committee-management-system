@@ -13,9 +13,9 @@
 --   available for historical member-acceptance workflow handling.
 --
 -- Run once:
---   mysql -u root -p committee_management_db < database/migration_member_acceptance_workflow.sql
+--   mysql -u root -p hf_db_kowhvrad < database/migration_member_acceptance_workflow.sql
 
-USE committee_management_db;
+USE hf_db_kowhvrad;
 
 CREATE TABLE IF NOT EXISTS workload_assignment_proposals (
     proposal_id             INT AUTO_INCREMENT PRIMARY KEY,

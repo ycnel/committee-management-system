@@ -77,6 +77,11 @@ include __DIR__ . '/../../layouts/header.php';
           </div>
           <div class="d-flex flex-wrap gap-2 my-3">
             <?= priorityBadge($proposal['priority']) ?>
+            <?php if ((int)($proposal['is_ordinance_related'] ?? 0) === 1): ?>
+              <span class="badge text-bg-warning text-dark">
+                <i class="bi bi-file-earmark-ruled"></i> Ordinance<?= !empty($proposal['ordinance_reference']) ? ': ' . e($proposal['ordinance_reference']) : '' ?>
+              </span>
+            <?php endif; ?>
             <span class="badge bg-light text-dark border">Due: <?= $proposal['due_date'] ? e(formatDate($proposal['due_date'])) : 'No due date' ?></span>
             <?php if ($proposal['ai_recommendation_id']): ?>
               <span class="badge bg-light text-dark border"><i class="bi bi-robot"></i> AI-recommended candidate</span>

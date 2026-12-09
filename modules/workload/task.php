@@ -2,6 +2,8 @@
 /** Read-only task detail page with server-side ownership enforcement. */
 
 require_once __DIR__ . '/../../includes/auth.php';
+require_once __DIR__ . '/../../includes/report_drafts.php';
+require_once __DIR__ . '/../../includes/task_approval.php';
 requireLogin();
 
 $id = (int)($_GET['id'] ?? 0);
@@ -12,7 +14,7 @@ if ($id <= 0) {
 
 $pdo = db();
 $stmt = $pdo->prepare(
-    "SELECT wa.*, c.committee_name,
+    "SELECT wa.*, cm.committee_id, c.committee_name,
             COALESCE(wj.jurisdiction_name, cj.jurisdiction_name,
                 (SELECT j2.jurisdiction_name FROM jurisdictions j2
                  WHERE j2.category = c.committee_name
@@ -50,10 +52,11 @@ $stmt = $pdo->prepare(
      LEFT JOIN task_removal_requests removal_request
        ON removal_request.id = latest_removal.request_id
      WHERE wa.workload_id = :id
-       AND (:is_manager = 1 OR cm.user_id = :uid)
+       AND (:can_view_all = 1 OR cm.user_id = :uid)
      LIMIT 1"
 );
-$stmt->execute([':id' => $id, ':is_manager' => canManage() ? 1 : 0, ':uid' => currentUserId()]);
+$canViewAll = canManage() || isLegislativeOversight() || isSuperAdmin();
+$stmt->execute([':id' => $id, ':can_view_all' => $canViewAll ? 1 : 0, ':uid' => currentUserId()]);
 $task = $stmt->fetch();
 
 if (!$task) {
@@ -64,6 +67,10 @@ if (!$task) {
     setFlash('danger', 'Task not found or you do not have permission to view it.');
     redirect(APP_URL . '/dashboard.php');
 }
+
+$reportCheck = taskHasRequiredReport($pdo, (int)$task['workload_id']);
+$canCreateReportForTask = canManage() && taskApprovalChairCanReview($pdo, (int)$task['committee_id']);
+$canViewReportDrafts = hasRole([ROLE_ADMIN, ROLE_STAFF, ROLE_SUPER_ADMIN, ...LEGISLATIVE_OVERSIGHT_ROLES]);
 
 $pageTitle = 'Task Details';
 $activeMenu = 'workload';
@@ -86,11 +93,72 @@ include __DIR__ . '/../../layouts/header.php';
           <span class="badge bg-light text-dark border">Assigned</span>
         <?php endif; ?>
         <span class="badge bg-light text-dark border"><?= e($task['priority']) ?></span>
+        <?php if ((int)($task['is_ordinance_related'] ?? 0) === 1): ?>
+          <span class="badge text-bg-warning text-dark">
+            <i class="bi bi-file-earmark-ruled"></i> Ordinance<?= !empty($task['ordinance_reference']) ? ': ' . e($task['ordinance_reference']) : '' ?>
+          </span>
+        <?php endif; ?>
         <span class="badge bg-light text-dark border">Due: <?= $task['due_date'] ? e(formatDate($task['due_date'])) : 'No due date' ?></span>
       </div>
       <p class="text-muted"><?= nl2br(e($task['task_description'] ?? 'No description provided.')) ?></p>
       <div class="small text-muted">Assigned to <?= e($task['assigned_name']) ?> &middot; <?= e($task['jurisdiction_name'] ?: 'Unassigned jurisdiction') ?></div>
       <div class="small text-muted mt-1">Assigned date: <?= $task['assigned_date'] ? e(formatDate($task['assigned_date'])) : 'Not recorded' ?></div>
+
+      <?php if ($reportCheck['requires_report']): ?>
+        <div class="card border mt-3">
+          <div class="card-header bg-light d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+            <span class="fw-semibold small"><i class="bi bi-journal-richtext text-primary me-1"></i> Required Report</span>
+            <span class="small text-muted">Minimum status for completion: <strong><?= e($reportCheck['required_status']) ?></strong></span>
+          </div>
+          <div class="card-body py-3">
+            <?php if (!$reportCheck['has_report']): ?>
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                  <span class="badge text-bg-warning text-dark mb-1">No report yet</span>
+                  <p class="small text-muted mb-0">
+                    This ordinance task requires a linked committee report (at least <strong><?= e($reportCheck['required_status']) ?></strong>) before it can be completed.
+                  </p>
+                </div>
+                <?php if ($canCreateReportForTask): ?>
+                  <a href="<?= e(APP_URL) ?>/modules/committee_reports/drafts.php?create_for_task=<?= (int)$task['workload_id'] ?>" class="btn btn-primary btn-sm">
+                    <i class="bi bi-plus-circle me-1"></i> Create Report for this Task
+                  </a>
+                <?php endif; ?>
+              </div>
+            <?php else: ?>
+              <?php foreach ($reportCheck['reports'] as $linkedReport): ?>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 border-bottom">
+                  <div>
+                    <div class="fw-semibold small">
+                      <?= e($linkedReport['report_number'] ? $linkedReport['report_number'] . ' — ' : '') ?><?= e($linkedReport['report_title']) ?>
+                    </div>
+                    <div class="mt-1 d-flex align-items-center gap-2 flex-wrap">
+                      <span class="badge bg-<?= e(reportDraftStatusColor($linkedReport['status'])) ?>"><?= e($linkedReport['status']) ?></span>
+                      <?php if (reportDraftStatusMeetsRequirement($linkedReport['status'])): ?>
+                        <span class="small text-success"><i class="bi bi-check-circle-fill"></i> Meets completion requirement</span>
+                      <?php else: ?>
+                        <span class="small text-warning-emphasis"><i class="bi bi-clock-history"></i> Needs at least <?= e($reportCheck['required_status']) ?></span>
+                      <?php endif; ?>
+                    </div>
+                  </div>
+                  <?php if ($canViewReportDrafts): ?>
+                    <a href="<?= e(APP_URL) ?>/modules/committee_reports/draft_edit.php?id=<?= (int)$linkedReport['draft_id'] ?>&from_task=1" class="btn btn-outline-primary btn-sm">
+                      <i class="bi bi-box-arrow-up-right me-1"></i> Open Report
+                    </a>
+                  <?php endif; ?>
+                </div>
+              <?php endforeach; ?>
+              <?php if ($canCreateReportForTask && !$reportCheck['meets_requirement']): ?>
+                <div class="mt-2">
+                  <a href="<?= e(APP_URL) ?>/modules/committee_reports/drafts.php?create_for_task=<?= (int)$task['workload_id'] ?>" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-plus-circle me-1"></i> Create Another Report for this Task
+                  </a>
+                </div>
+              <?php endif; ?>
+            <?php endif; ?>
+          </div>
+        </div>
+      <?php endif; ?>
       <?php if (isCommitteeMember()): ?>
         <?php if (!empty($task['completion_status'])): ?>
           <div class="workload-member-request-status">
@@ -122,16 +190,29 @@ include __DIR__ . '/../../layouts/header.php';
         <?php endif; ?>
         <?php if ($task['completion_status'] !== 'Approved' && $task['completion_status'] !== 'Pending'
             && $task['removal_status'] !== 'Pending' && $task['status'] !== 'Completed'): ?>
+          <?php if (!$reportCheck['meets_requirement']): ?>
+            <div class="alert alert-warning small mt-3 mb-2">
+              <i class="bi bi-exclamation-triangle-fill me-1"></i>
+              <?= e($reportCheck['blocking_reason']) ?>
+            </div>
+          <?php endif; ?>
           <div class="workload-member-task-actions">
-            <button type="button" class="btn btn-primary btn-sm" data-submit-completion
-                    data-workload-id="<?= (int)$task['workload_id'] ?>"
-                    data-task-title="<?= e($task['task_title']) ?>"
-                    data-committee-name="<?= e($task['committee_name']) ?>"
-                    data-jurisdiction-name="<?= e($task['jurisdiction_name'] ?: 'Unassigned jurisdiction') ?>"
-                    data-assigned-date="<?= e($task['assigned_date'] ? formatDate($task['assigned_date']) : 'Not recorded') ?>"
-                    data-proof-requirement="<?= e($task['proof_requirement'] ?: '') ?>">
-              <i class="bi bi-send-check"></i> Submit for Approval
-            </button>
+            <?php if ($reportCheck['meets_requirement']): ?>
+              <button type="button" class="btn btn-primary btn-sm" data-submit-completion
+                      data-workload-id="<?= (int)$task['workload_id'] ?>"
+                      data-task-title="<?= e($task['task_title']) ?>"
+                      data-committee-name="<?= e($task['committee_name']) ?>"
+                      data-jurisdiction-name="<?= e($task['jurisdiction_name'] ?: 'Unassigned jurisdiction') ?>"
+                      data-assigned-date="<?= e($task['assigned_date'] ? formatDate($task['assigned_date']) : 'Not recorded') ?>"
+                      data-proof-requirement="<?= e($task['proof_requirement'] ?: '') ?>">
+                <i class="bi bi-send-check"></i> Submit for Approval
+              </button>
+            <?php else: ?>
+              <button type="button" class="btn btn-primary btn-sm" disabled
+                      title="<?= e($reportCheck['blocking_reason']) ?>">
+                <i class="bi bi-lock"></i> Submit for Approval
+              </button>
+            <?php endif; ?>
             <?php if ($task['removal_status'] !== 'Approved'): ?>
               <button type="button" class="btn btn-outline-secondary btn-sm" data-request-removal
                       data-workload-id="<?= (int)$task['workload_id'] ?>"

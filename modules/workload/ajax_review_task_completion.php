@@ -55,6 +55,16 @@ try {
             $pdo->rollBack();
             jsonResponse(false, 'The task is no longer available for completion approval.');
         }
+        $ordinanceBlock = enforceOrdinanceReportForCompletion(
+            $pdo,
+            $workloadId,
+            (int)currentUserId(),
+            'completion approval'
+        );
+        if ($ordinanceBlock !== null) {
+            $pdo->rollBack();
+            jsonResponse(false, $ordinanceBlock, ['blocked_by_ordinance_report' => true]);
+        }
         $taskUpdate = $pdo->prepare(
             "UPDATE workload_assignments
              SET status = 'Completed', completion_date = CURDATE()

@@ -67,6 +67,17 @@ try {
         jsonResponse(false, 'This task has a pending removal request and cannot be submitted for completion yet.');
     }
 
+    $ordinanceBlock = enforceOrdinanceReportForCompletion(
+        $pdo,
+        $workloadId,
+        (int)currentUserId(),
+        'completion submission'
+    );
+    if ($ordinanceBlock !== null) {
+        $pdo->rollBack();
+        jsonResponse(false, $ordinanceBlock, ['blocked_by_ordinance_report' => true]);
+    }
+
     $storedProof = storeTaskCompletionProof($_FILES['proof_file'] ?? []);
     $insert = $pdo->prepare(
         "INSERT INTO task_completion_requests

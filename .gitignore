@@ -12,3 +12,7 @@ Thumbs.db
 .idea/
 .vscode/
 
+
+cmas_db.sql.zip
+storage/private_uploads/task-completion-proofs/*
+!storage/private_uploads/task-completion-proofs/.gitkeep

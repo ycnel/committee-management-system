@@ -7,6 +7,7 @@
  */
 
 require_once __DIR__ . '/../../includes/checklist.php';
+require_once __DIR__ . '/../../includes/report_drafts.php';
 
 $pdo = db();
 
@@ -14,6 +15,7 @@ $search      = clean($_GET['search'] ?? '');
 $committeeId = (int)($_GET['committee_id'] ?? 0);
 $priorityFil = clean($_GET['priority'] ?? '');
 $taskState   = clean($_GET['task_state'] ?? '');
+$ordinanceFil = clean($_GET['ordinance'] ?? '');
 
 $sortableColumns = ['task_title', 'priority', 'due_date'];
 $sortBy  = in_array($_GET['sort'] ?? '', $sortableColumns, true) ? $_GET['sort'] : 'due_date';
@@ -26,6 +28,8 @@ if ($committeeId > 0) { $where[] = 'c.committee_id = :cid'; $params[':cid'] = $c
 if ($priorityFil !== '') { $where[] = 'wa.priority = :priority'; $params[':priority'] = $priorityFil; }
 if ($taskState === 'active') { $where[] = "wa.status <> 'Completed'"; }
 if ($taskState === 'done') { $where[] = "wa.status = 'Completed'"; }
+if ($ordinanceFil === '1') { $where[] = 'wa.is_ordinance_related = 1'; }
+if ($ordinanceFil === '0') { $where[] = 'wa.is_ordinance_related = 0'; }
 // Committee Member: view only tasks assigned to them, never other members' tasks.
 if (isCommitteeMember()) { $where[] = 'cm.user_id = :uid'; $params[':uid'] = currentUserId(); }
 $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
@@ -133,7 +137,19 @@ $priorityColors = ['Low' => 'success', 'Medium' => 'info', 'High' => 'warning', 
           <div class="workload-task-date">
             <?= $r['due_date'] ? formatDate($r['due_date']) : 'No due date' ?>
           </div>
-          <h3 class="workload-task-title"><?= e($r['task_title']) ?></h3>
+          <h3 class="workload-task-title">
+            <a href="<?= e(APP_URL) ?>/modules/workload/task.php?id=<?= (int)$r['workload_id'] ?>" class="text-decoration-none text-reset"><?= e($r['task_title']) ?></a>
+          </h3>
+          <?php if ((int)($r['is_ordinance_related'] ?? 0) === 1): ?>
+            <div class="mb-2">
+              <span class="badge text-bg-warning text-dark" title="<?= e($r['ordinance_reference'] ?: 'Ordinance-related task') ?>">
+                <i class="bi bi-file-earmark-ruled"></i> Ordinance
+              </span>
+              <?php if (!empty($r['ordinance_reference'])): ?>
+                <small class="text-muted ms-1"><?= e(truncate($r['ordinance_reference'], 65)) ?></small>
+              <?php endif; ?>
+            </div>
+          <?php endif; ?>
           <p class="workload-task-description">
             <?= e($r['task_description'] ? truncate($r['task_description'], 125) : 'No task description provided.') ?>
           </p>
@@ -187,17 +203,35 @@ $priorityColors = ['Low' => 'success', 'Medium' => 'info', 'High' => 'warning', 
               </div>
             <?php endif; ?>
             <?php if ($r['completion_status'] !== 'Approved' && $r['completion_status'] !== 'Pending'
-                && $r['removal_status'] !== 'Pending' && $r['status'] !== 'Completed'): ?>
+                && $r['removal_status'] !== 'Pending' && $r['status'] !== 'Completed'):
+              $ordReportCheck = (int)($r['is_ordinance_related'] ?? 0) === 1
+                ? taskHasRequiredReport($pdo, (int)$r['workload_id'])
+                : ['meets_requirement' => true, 'blocking_reason' => null, 'report' => null];
+            ?>
+              <?php if (!$ordReportCheck['meets_requirement']): ?>
+                <div class="alert alert-warning py-2 px-2 small mb-2 mt-2">
+                  <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                  <?= e($ordReportCheck['blocking_reason']) ?>
+                  <a href="<?= e(APP_URL) ?>/modules/workload/task.php?id=<?= (int)$r['workload_id'] ?>" class="alert-link ms-1">View task details</a>
+                </div>
+              <?php endif; ?>
               <div class="workload-member-task-actions">
-                <button type="button" class="btn btn-primary btn-sm" data-submit-completion
-                        data-workload-id="<?= (int)$r['workload_id'] ?>"
-                        data-task-title="<?= e($r['task_title']) ?>"
-                        data-committee-name="<?= e($r['committee_name']) ?>"
-                        data-jurisdiction-name="<?= e($r['jurisdiction_name'] ?: 'Unassigned jurisdiction') ?>"
-                        data-assigned-date="<?= e($r['assigned_date'] ? formatDate($r['assigned_date']) : 'Not recorded') ?>"
-                        data-proof-requirement="<?= e($r['proof_requirement'] ?: '') ?>">
-                  <i class="bi bi-send-check"></i> Submit for Approval
-                </button>
+                <?php if ($ordReportCheck['meets_requirement']): ?>
+                  <button type="button" class="btn btn-primary btn-sm" data-submit-completion
+                          data-workload-id="<?= (int)$r['workload_id'] ?>"
+                          data-task-title="<?= e($r['task_title']) ?>"
+                          data-committee-name="<?= e($r['committee_name']) ?>"
+                          data-jurisdiction-name="<?= e($r['jurisdiction_name'] ?: 'Unassigned jurisdiction') ?>"
+                          data-assigned-date="<?= e($r['assigned_date'] ? formatDate($r['assigned_date']) : 'Not recorded') ?>"
+                          data-proof-requirement="<?= e($r['proof_requirement'] ?: '') ?>">
+                    <i class="bi bi-send-check"></i> Submit for Approval
+                  </button>
+                <?php else: ?>
+                  <button type="button" class="btn btn-primary btn-sm" disabled
+                          title="<?= e($ordReportCheck['blocking_reason']) ?>">
+                    <i class="bi bi-lock"></i> Submit for Approval
+                  </button>
+                <?php endif; ?>
                 <?php if ($r['removal_status'] !== 'Approved'): ?>
                   <button type="button" class="btn btn-outline-secondary btn-sm" data-request-removal
                           data-workload-id="<?= (int)$r['workload_id'] ?>"

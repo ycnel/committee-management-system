@@ -23,5 +23,6 @@ services:
       MYSQL_ROOT_PASSWORD: root
     volumes:
       - ./database/committee_management_db.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - ./database/migration_member_acceptance_workflow.sql:/docker-entrypoint-initdb.d/zz_member_acceptance_workflow.sql:ro
     ports:
       - "3307:3306"

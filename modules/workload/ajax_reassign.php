@@ -24,6 +24,9 @@ if ($newCommitteeMemberId <= 0) jsonResponse(false, 'Please select who to reassi
 $pdo = db();
 $proposal = getProposalWithContext($pdo, $proposalId);
 if (!$proposal) jsonResponse(false, 'Proposal not found.');
+if (!taskApprovalChairCanReview($pdo, (int)$proposal['committee_id'])) {
+    jsonResponse(false, 'You can only reassign proposals for committees you chair.');
+}
 
 if (in_array($proposal['state'], ['Pending', 'Approved', 'Rejected', 'Reassigned', 'Stopped'], true)) {
     jsonResponse(false, 'This proposal can no longer be reassigned (already ' . $proposal['state'] . ').');
@@ -54,11 +57,18 @@ try {
 
     $insert = $pdo->prepare(
         'INSERT INTO workload_assignment_proposals
-         (committee_member_id, task_title, task_description, priority, due_date, ai_recommendation_id, proposed_by, proposed_at, state, previous_proposal_id)
-         VALUES (:cmid, :title, :desc, :priority, :due, NULL, :proposed_by, NOW(), "Pending", :previous)'
+         (committee_member_id, task_template_id, jurisdiction_id, task_title, task_description,
+          is_ordinance_related, ordinance_reference, priority, due_date, ai_recommendation_id, proposed_by, proposed_at, state, previous_proposal_id)
+         VALUES (:cmid, :template_id, :jurisdiction_id, :title, :desc,
+                 :is_ordinance, :ord_ref, :priority, :due, NULL, :proposed_by, NOW(), "Pending", :previous)'
     );
     $insert->execute([
-        ':cmid' => $newCommitteeMemberId, ':title' => $proposal['task_title'], ':desc' => $proposal['task_description'],
+        ':cmid' => $newCommitteeMemberId,
+        ':template_id' => $proposal['task_template_id'] ?? null,
+        ':jurisdiction_id' => $proposal['jurisdiction_id'] ?? null,
+        ':title' => $proposal['task_title'], ':desc' => $proposal['task_description'],
+        ':is_ordinance' => (int)($proposal['is_ordinance_related'] ?? 0),
+        ':ord_ref' => $proposal['ordinance_reference'] ?? null,
         ':priority' => $proposal['priority'], ':due' => $proposal['due_date'],
         ':proposed_by' => currentUserId(), ':previous' => $proposalId,
     ]);

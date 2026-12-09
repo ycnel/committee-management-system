@@ -57,6 +57,7 @@ $where = $conditions ? 'WHERE ' . implode(' AND ', $conditions) : '';
 
 $stmt = db()->prepare(
     "SELECT p.proposal_id, p.task_title, p.task_description, p.priority, p.due_date,
+            p.is_ordinance_related, p.ordinance_reference,
             p.state, p.proposed_at, p.proposed_by, p.approved_at, p.rejected_at,
             p.admin_response, p.resulting_workload_id,
             requester.full_name AS requester_name, roles.name AS requester_role,
@@ -156,6 +157,14 @@ include __DIR__ . '/../../layouts/header.php';
                   <tr id="task-request-<?= (int)$request['proposal_id'] ?>">
                     <td class="task-request-title-cell">
                       <strong><?= e($request['task_title']) ?></strong>
+                      <?php if ((int)($request['is_ordinance_related'] ?? 0) === 1): ?>
+                        <div class="mt-1">
+                          <span class="badge text-bg-warning text-dark"><i class="bi bi-file-earmark-ruled"></i> Ordinance</span>
+                          <?php if (!empty($request['ordinance_reference'])): ?>
+                            <small class="text-muted ms-1"><?= e(truncate($request['ordinance_reference'], 70)) ?></small>
+                          <?php endif; ?>
+                        </div>
+                      <?php endif; ?>
                       <?php if (!empty($request['template_name'])): ?>
                         <small class="d-block text-primary">Standard task: <?= e($request['template_name']) ?></small>
                       <?php endif; ?>
@@ -192,6 +201,8 @@ include __DIR__ . '/../../layouts/header.php';
                               data-due="<?= e($request['due_date'] ? formatDate($request['due_date']) : 'Not set') ?>"
                               data-submitted="<?= e(date('M j, Y g:i A', strtotime($request['proposed_at']))) ?>"
                               data-status="<?= e($request['state']) ?>"
+                              data-ordinance-related="<?= (int)($request['is_ordinance_related'] ?? 0) ?>"
+                              data-ordinance-reference="<?= e($request['ordinance_reference'] ?: '') ?>"
                               data-response="<?= e($request['admin_response'] ?: '') ?>">
                         <i class="bi bi-eye"></i> View Details
                       </button>
@@ -234,6 +245,7 @@ include __DIR__ . '/../../layouts/header.php';
           <div><span>Proposed assignee</span><strong id="taskRequestDetailAssignee"></strong></div>
           <div><span>Priority / Due date</span><strong><span id="taskRequestDetailPriority"></span> · <span id="taskRequestDetailDue"></span></strong></div>
           <div><span>Submitted</span><strong id="taskRequestDetailSubmitted"></strong></div>
+          <div class="d-none" id="taskRequestDetailOrdinanceWrap"><span>Ordinance Reference</span><strong id="taskRequestDetailOrdinance"></strong></div>
           <div class="task-request-detail-description"><span>Description</span><p id="taskRequestDetailDescription"></p></div>
           <div class="task-request-detail-response d-none" id="taskRequestDetailResponseWrap"><span>Reviewer response</span><p id="taskRequestDetailResponse"></p></div>
         </div>

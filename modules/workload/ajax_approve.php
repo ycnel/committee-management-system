@@ -11,6 +11,7 @@
  */
 
 require_once __DIR__ . '/../../includes/auth.php';
+require_once __DIR__ . '/../../includes/task_approval.php';
 requireLogin();
 
 if (!canManage()) jsonResponse(false, 'You do not have permission to perform this action.');
@@ -23,6 +24,9 @@ if ($proposalId <= 0) jsonResponse(false, 'A proposal is required.');
 $pdo = db();
 $proposal = getProposalWithContext($pdo, $proposalId);
 if (!$proposal) jsonResponse(false, 'Proposal not found.');
+if (!taskApprovalChairCanReview($pdo, (int)$proposal['committee_id'])) {
+    jsonResponse(false, 'You can only approve proposals for committees you chair.');
+}
 
 $result = approveProposal($pdo, $proposalId, (int)currentUserId());
 if (!$result['success']) {

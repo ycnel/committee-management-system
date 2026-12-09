@@ -128,15 +128,20 @@ function approveProposal(PDO $pdo, int $proposalId, int $approverUserId): array
 
         $insert = $pdo->prepare(
             'INSERT INTO workload_assignments
-                (committee_member_id, task_template_id, jurisdiction_id, task_title, task_description, priority, assigned_date, due_date, created_at)
-             VALUES (:cmid, :template_id, :jurisdiction_id, :title, :desc, :priority, CURDATE(), :due, NOW())'
+                (committee_member_id, task_template_id, jurisdiction_id, task_title, task_description,
+                 is_ordinance_related, ordinance_reference, priority, assigned_date, due_date, created_at)
+             VALUES (:cmid, :template_id, :jurisdiction_id, :title, :desc,
+                     :is_ordinance, :ord_ref, :priority, CURDATE(), :due, NOW())'
         );
         $insert->execute([
             ':cmid' => $proposal['committee_member_id'],
             ':template_id' => $proposal['task_template_id'],
             ':jurisdiction_id' => $proposal['jurisdiction_id'],
             ':title' => $proposal['task_title'],
-            ':desc' => $proposal['task_description'], ':priority' => $proposal['priority'],
+            ':desc' => $proposal['task_description'],
+            ':is_ordinance' => (int)($proposal['is_ordinance_related'] ?? 0),
+            ':ord_ref' => $proposal['ordinance_reference'] ?? null,
+            ':priority' => $proposal['priority'],
             ':due' => $proposal['due_date'],
         ]);
         $workloadId = (int)$pdo->lastInsertId();

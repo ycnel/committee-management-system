@@ -121,7 +121,6 @@ define('UPLOAD_DIR', __DIR__ . '/../assets/uploads/');
 define('UPLOAD_URL', APP_URL . '/assets/uploads/');
 define('MAX_UPLOAD_SIZE', 10 * 1024 * 1024); // 10 MB
 define('ALLOWED_UPLOAD_EXT', ['pdf', 'doc', 'docx', 'png', 'jpg', 'jpeg']);
-
 define(
     'TASK_COMPLETION_UPLOAD_DIR',
     dirname(__DIR__) . DIRECTORY_SEPARATOR
@@ -129,6 +128,7 @@ define(
     . 'private_uploads' . DIRECTORY_SEPARATOR
     . 'task-completion-proofs' . DIRECTORY_SEPARATOR
 );
+
 // ---- Session settings -----------------------------------------------
 define('SESSION_NAME', 'cmas_session');
 define('SESSION_LIFETIME', 60 * 60 * 8); // 8-hour maximum cookie lifetime
@@ -165,6 +165,12 @@ define('OTP_BYPASS', cmas_env(['CMAS_OTP_BYPASS'], '0') === '1');
 
 // ---- Pagination -------------------------------------------------------
 define('DEFAULT_PAGE_SIZE', 10);
+
+// ---- Ordinance task report requirement --------------------------------
+// Minimum committee_report_drafts.status required before an ordinance-related
+// task can be submitted or approved as Completed.
+// Supported values: 'Under Review' (default), 'Approved', 'Final'.
+define('ORDINANCE_REQUIRED_REPORT_STATUS', 'Under Review');
 
 // ---- Roles (must match `roles` table `name` values exactly) -----------
 // NOTE: "Legislative Staff" was renamed to "Committee Chairperson".
@@ -208,14 +214,11 @@ define('LEGISLATIVE_OVERSIGHT_ROLES', [ROLE_PRO_TEMPORE, ROLE_VICE_MAYOR]);
 date_default_timezone_set(APP_TIMEZONE);
 
 // ---- Error display (turn off in production) ----------------------------
-define('APP_DEBUG', true);
-if (APP_DEBUG) {
-    error_reporting(E_ALL);
-    ini_set('display_errors', '1');
-} else {
-    error_reporting(0);
-    ini_set('display_errors', '0');
-}
+$debugSetting = strtolower(trim(cmas_env(['CMAS_APP_DEBUG', 'APP_DEBUG'], 'false')));
+define('APP_DEBUG', in_array($debugSetting, ['1', 'true', 'yes', 'on'], true));
+error_reporting(E_ALL);
+ini_set('display_errors', APP_DEBUG ? '1' : '0');
+ini_set('display_startup_errors', APP_DEBUG ? '1' : '0');
 
 // Central error/exception log file
 ini_set('log_errors', '1');
