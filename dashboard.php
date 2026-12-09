@@ -10,12 +10,34 @@
  */
 
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/report_drafts.php';
 requireLogin();
 
 $pageTitle  = 'Dashboard';
 $activeMenu = 'dashboard';
 $pdo = db();
 $user = currentUser();
+$pendingTaskRequestCount = null;
+if (isAdmin()) {
+    $pendingTaskRequestCount = (int)$pdo->query(
+        "SELECT COUNT(*) FROM workload_assignment_proposals WHERE state = 'Pending'"
+    )->fetchColumn();
+} elseif (currentRole() === ROLE_STAFF) {
+    $chairRequestsStmt = $pdo->prepare(
+        "SELECT COUNT(*)
+         FROM workload_assignment_proposals p
+         INNER JOIN committee_members assignee ON assignee.committee_member_id = p.committee_member_id
+         WHERE p.state = 'Pending'
+           AND assignee.committee_id IN (
+               SELECT committee_id FROM committee_members
+               WHERE user_id = :user_id
+                 AND member_role = 'Chairperson'
+                 AND status = 'Active'
+           )"
+    );
+    $chairRequestsStmt->execute([':user_id' => (int)currentUserId()]);
+    $pendingTaskRequestCount = (int)$chairRequestsStmt->fetchColumn();
+}
 
 if (isCommitteeMember()) {
   include __DIR__ . '/dashboard_member.php';
@@ -122,6 +144,14 @@ $recentCommittees = $pdo->query(
      ORDER BY c.created_at DESC, c.committee_id DESC
      LIMIT 5"
 )->fetchAll();
+
+// ---- Ordinance tasks without a linked report (managers + oversight) ----
+$showOrdinanceWidget = canManage() || isLegislativeOversight();
+$ordinanceMissingReports = ['count' => 0, 'tasks' => []];
+if ($showOrdinanceWidget) {
+    $chairScopeUserId = (currentRole() === ROLE_STAFF) ? (int)currentUserId() : null;
+    $ordinanceMissingReports = getOrdinanceTasksWithoutReport($pdo, $chairScopeUserId, 5);
+}
 
 $priorityColors = ['Low' => 'secondary', 'Medium' => 'primary', 'High' => 'warning', 'Urgent' => 'danger'];
 $committeeStatusColors = ['Active' => 'success', 'Inactive' => 'secondary', 'Dissolved' => 'danger'];
@@ -304,6 +334,83 @@ include __DIR__ . '/layouts/header.php';
         </div>
       </div>
 
+      <?php if (canManage()): ?>
+        <div class="card hero-card dashboard-task-requests mb-3">
+          <div class="card-body">
+            <div class="member-card-heading">
+              <div>
+                <span class="performance-kicker">Task proposals</span>
+                <h5><?= isAdmin() ? 'Pending Task Requests' : (currentRole() === ROLE_STAFF ? 'Committee Task Requests' : 'My Task Requests') ?></h5>
+              </div>
+              <?php if ($pendingTaskRequestCount !== null): ?>
+                <span class="dashboard-request-count"><?= (int)$pendingTaskRequestCount ?></span>
+              <?php else: ?>
+                <i class="bi bi-clipboard-check dashboard-request-icon" aria-hidden="true"></i>
+              <?php endif; ?>
+            </div>
+            <p class="text-muted small mt-2 mb-3">
+              <?= isAdmin()
+                  ? 'Review proposals waiting for your approval.'
+                  : (currentRole() === ROLE_STAFF
+                      ? 'Review proposals submitted for committees you chair.'
+                      : 'Check the status of your submitted proposals.') ?>
+            </p>
+            <a href="<?= e(APP_URL) ?>/modules/workload/task_requests.php" class="btn btn-outline-primary btn-sm w-100">
+              <?= canManage() ? 'Review requests' : 'View my requests' ?>
+              <i class="bi bi-arrow-right ms-1"></i>
+            </a>
+          </div>
+        </div>
+      <?php endif; ?>
+
+      <?php if ($showOrdinanceWidget): ?>
+        <div class="card hero-card mb-3">
+          <div class="card-body">
+            <div class="member-card-heading">
+              <div>
+                <span class="performance-kicker">Ordinance compliance</span>
+                <h5>Ordinance Tasks Without a Report</h5>
+              </div>
+              <span class="badge <?= (int)$ordinanceMissingReports['count'] > 0 ? 'text-bg-warning text-dark' : 'badge-soft-success' ?>">
+                <?= (int)$ordinanceMissingReports['count'] ?>
+              </span>
+            </div>
+            <?php if (empty($ordinanceMissingReports['tasks'])): ?>
+              <p class="text-muted small mt-2 mb-0">All active ordinance-related tasks have a linked committee report.</p>
+            <?php else: ?>
+              <div class="mt-2">
+                <?php foreach ($ordinanceMissingReports['tasks'] as $ordTask): ?>
+                  <div class="py-2 border-bottom">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                      <a href="<?= e(APP_URL) ?>/modules/workload/task.php?id=<?= (int)$ordTask['workload_id'] ?>" class="small fw-semibold text-dark text-decoration-none">
+                        <?= e(truncate($ordTask['task_title'], 44)) ?>
+                      </a>
+                      <?php if (canManage()): ?>
+                        <a href="<?= e(APP_URL) ?>/modules/committee_reports/drafts.php?create_for_task=<?= (int)$ordTask['workload_id'] ?>" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:0.75rem;">
+                          Create Report
+                        </a>
+                      <?php endif; ?>
+                    </div>
+                    <?php if (!empty($ordTask['ordinance_reference'])): ?>
+                      <div class="small text-warning-emphasis"><?= e(truncate($ordTask['ordinance_reference'], 60)) ?></div>
+                    <?php endif; ?>
+                    <div class="text-muted small">
+                      <?= e($ordTask['committee_name']) ?> · <?= e($ordTask['assigned_name']) ?>
+                      <?php if (!empty($ordTask['due_date'])): ?> · due <?= e(formatDate($ordTask['due_date'])) ?><?php endif; ?>
+                    </div>
+                  </div>
+                <?php endforeach; ?>
+              </div>
+              <?php if ((int)$ordinanceMissingReports['count'] > count($ordinanceMissingReports['tasks'])): ?>
+                <div class="mt-2 small text-muted">
+                  Showing <?= count($ordinanceMissingReports['tasks']) ?> of <?= (int)$ordinanceMissingReports['count'] ?> ordinance tasks without a report.
+                </div>
+              <?php endif; ?>
+            <?php endif; ?>
+          </div>
+        </div>
+      <?php endif; ?>
+
       <!-- Personal activity -->
       <div class="card hero-card">
         <div class="card-body">
@@ -332,6 +439,4 @@ include __DIR__ . '/layouts/header.php';
     </div>
   </div>
 
-<?php
-include __DIR__ . '/layouts/footer.php';
-?>
+<?php include __DIR__ . '/layouts/footer.php'; ?>
